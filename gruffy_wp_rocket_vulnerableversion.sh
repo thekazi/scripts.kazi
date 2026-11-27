@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # wp-rocket-audit.sh - READ-ONLY
-# Output: url,app,wp_rocket_version,plugin_status  (only versions 3.15 - 3.24.1)
-# Usage: sudo ./wp-rocket-audit.sh > report.csv
+# Output: App Name, App URL, WP Rocket Version, Active Status (versions 3.15 - 3.24.1 only)
+# Usage:
+#   sudo ./wp-rocket-audit.sh > report.csv              # CSV for the client
+#   sudo ./wp-rocket-audit.sh | column -t -s,           # aligned table on screen
 
 APPS_ROOT="/home/master/applications"
 MIN_VER="3.15"; MAX_VER="3.24.1"
@@ -29,7 +31,7 @@ get_urls() {
     }' "$conf" | sort -u
 }
 
-echo "url,app,wp_rocket_version,plugin_status"
+echo "App Name,App URL,WP Rocket Version,Active Status"
 
 for appdir in "$APPS_ROOT"/*/; do
   appdir="${appdir%/}"; app="$(basename "$appdir")"; webroot="$appdir/public_html"
@@ -50,7 +52,7 @@ for appdir in "$APPS_ROOT"/*/; do
 
   if ver_ge "$version" "$MIN_VER" && ver_le "$version" "$MAX_VER"; then
     get_urls "$appdir" | while read -r u; do
-      echo "$u,$app,$version,$status"
+      echo "$app,$u,$version,$status"
     done
   fi
 done
