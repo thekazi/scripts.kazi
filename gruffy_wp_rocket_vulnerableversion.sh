@@ -1,18 +1,15 @@
 #!/usr/bin/env bash
-# wp-rocket-audit.sh - READ-ONLY. Lists apps running WP Rocket 3.15 - 3.24.1.
-# Usage:
-#   sudo ./wp-rocket-audit.sh                    # one row per app, URLs joined by |
-#   PER_URL=1 sudo -E ./wp-rocket-audit.sh       # one row per URL
-#   SHOW_ALL=1 sudo -E ./wp-rocket-audit.sh      # include unaffected versions
+# wp-rocket-audit.sh - READ-ONLY
+# Output: url,wp_rocket_version,plugin_status  (only versions 3.15 - 3.24.1)
+# Usage: sudo ./wp-rocket-audit.sh > report.csv
 
 APPS_ROOT="/home/master/applications"
 MIN_VER="3.15"; MAX_VER="3.24.1"
-SHOW_ALL="${SHOW_ALL:-0}"; PER_URL="${PER_URL:-0}"
 
 ver_ge() { [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -n1)" = "$2" ]; }
 ver_le() { [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n1)" = "$1" ]; }
 
-# Prints one domain per line from every server_name directive (multi-line safe)
+# One domain per line from every server_name directive (comments ignored)
 get_urls() {
   local conf="$1/conf/server.nginx"
   [ -r "$conf" ] || { echo "N/A"; return; }
@@ -32,35 +29,28 @@ get_urls() {
     }' "$conf" | sort -u
 }
 
-echo "url,app,wp_rocket_version,plugin_status,affected_version,lazyload_css_bg,self_host_fonts"
+echo "url,wp_rocket_version,plugin_status"
 
 for appdir in "$APPS_ROOT"/*/; do
   appdir="${appdir%/}"; app="$(basename "$appdir")"; webroot="$appdir/public_html"
   [ -d "$webroot" ] || continue
 
-  line="$(cd "$webroot" && sudo -u "$app" wp plugin list --fields=name,version,status \
-          --format=csv --skip-plugins --skip-themes 2>/dev/null | grep -E '^wp-rocket,')" || continue
-  [ -n "$line" ] || continue
-
-  version="$(echo "$line" | cut -d, -f2)"; status="$(echo "$line" | cut -d, -f3)"
-
-  if ver_ge "$version" "$MIN_VER" && ver_le "$version" "$MAX_VER"; then affected=YES
-  else affected=NO; [ "$SHOW_ALL" = 1 ] || continue; fi
-
-  settings="$(cd "$webroot" && sudo -u "$app" wp option get wp_rocket_settings \
-              --format=json --skip-plugins --skip-themes 2>/dev/null)"
-  if [ -n "$settings" ]; then
-    echo "$settings" | grep -Eq '"lazyload_css_bg_img":(1|"1"|true)' && lazy=enabled || lazy=disabled
-    echo "$settings" | grep -Eq '"host_fonts_locally":(1|"1"|true)'  && fonts=enabled || fonts=disabled
-  else
-    lazy="unknown"; fonts="unknown"
+  out="$(cd "$webroot" && sudo -u "$app" wp plugin list --fields=name,version,status \
+         --format=csv --skip-plugins --skip-themes 2>/dev/null)"
+  if [ $? -ne 0 ]; then
+    echo "WARN: wp-cli failed for $app (not WordPress, or WP error)" >&2
+    continue
   fi
 
-  if [ "$PER_URL" = 1 ]; then
+  line="$(echo "$out" | grep -E '^wp-rocket,')"
+  [ -n "$line" ] || continue
+
+  version="$(echo "$line" | cut -d, -f2)"
+  status="$(echo "$line" | cut -d, -f3)"
+
+  if ver_ge "$version" "$MIN_VER" && ver_le "$version" "$MAX_VER"; then
     get_urls "$appdir" | while read -r u; do
-      echo "$u,$app,$version,$status,$affected,$lazy,$fonts"
+      echo "$u,$version,$status"
     done
-  else
-    echo "\"$(get_urls "$appdir" | paste -sd'|' -)\",$app,$version,$status,$affected,$lazy,$fonts"
   fi
 done
